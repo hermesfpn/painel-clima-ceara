@@ -157,12 +157,32 @@ def nome_estacao(nome):
 
 def fortaleza(html_calor, html_hidricos):
     vistas = json.loads(html.unescape(re.search(r'data-vistas="([^"]*)"', html_calor).group(1)))
+    # rede (data-estacoes): última leitura, ativa, estado, vento e chuva; relógio do servidor (data-agora)
+    mr = re.search(r'data-estacoes="([^"]*)"', html_calor)
+    rede = {str(e["id"]): e for e in (json.loads(html.unescape(mr.group(1))) if mr else [])}
+    mrel = re.search(r'data-agora="(\d+)"', html_calor)
+
+    def iso_seg(s):
+        return datetime.fromtimestamp(int(s), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z") if s else None
+
+    def base(e):
+        r = rede.get(str(e["id"]), {})
+        desde = e.get("desde")
+        return {
+            "id": e["id"], "nome": nome_estacao(e.get("apelido") or r.get("apelido") or e["nome"]),
+            "lat": num(e.get("lat")), "lon": num(e.get("lon")),
+            "leitura": iso_seg(r.get("leitura")), "ativa": r.get("ativa"), "estado": r.get("estado"),
+            "vento": {"kmh": num(r.get("kmh")), "graus": num(r.get("graus"))} if r.get("kmh") is not None else None,
+            "chuva": num(r.get("chuva")),
+            "nivelDesde": re.sub(r"\s*-\s*", " ", re.sub(r"^Desde\s*", "", str(desde), flags=re.I), count=1) if desde else None,
+            "agora": None,
+        }
+
     por_id = {}
     for e in vistas.get("agora") or []:
-        por_id[e["id"]] = {"id": e["id"], "nome": nome_estacao(e["nome"]), "lat": num(e.get("lat")), "lon": num(e.get("lon")),
-                           "agora": {"utci": num(e.get("sensacao")), "nivel": e.get("nivel")}}
+        por_id[e["id"]] = {**base(e), "agora": {"utci": num(e.get("sensacao")), "nivel": e.get("nivel")}}
     for e in vistas.get("registrada") or []:
-        s = por_id.get(e["id"]) or {"id": e["id"], "nome": nome_estacao(e["nome"]), "lat": num(e.get("lat")), "lon": num(e.get("lon")), "agora": None}
+        s = por_id.get(e["id"]) or base(e)
         hora = re.search(r"(\d{1,2}:\d{2})", e.get("rotulo") or "")
         s["maxDia"] = {"utci": num(e.get("sensacao")), "nivel": e.get("nivel"), "hora": hora.group(1) if hora else None}
         por_id[e["id"]] = s
@@ -187,6 +207,7 @@ def fortaleza(html_calor, html_hidricos):
             } for it in d["itens"]]}
     estacoes = list(por_id.values())
     return {"fonte": FONTES["fortaleza-calor"][0], "url": FONTES["fortaleza-calor"][1], "coletado": agora(),
+            "referencia": iso_seg(mrel.group(1)) if mrel else None,
             "niveis": analise.get("niveis") if analise else None, "estacoes": estacoes, "historico": historico,
             "hidricos": hidricos, "itens": estacoes}
 

@@ -71,6 +71,20 @@
   const nivel = (n) => NIVEIS[n] || { nome: '—', cor: '#64748b', acao: '' };
   const badge = (n) => `<span class="nv" style="--nv:${nivel(n).cor}">${nivel(n).nome}</span>`;
   const estacoes = () => (F.dados && F.dados.estacoes) || [];
+
+  // Idade das leituras. No GitHub Pages a coleta roda poucas vezes ao dia; sem estes avisos
+  // um valor das 6h apareceria como "agora" no meio da tarde.
+  const ATRASO_MAX_MIN = 90;
+  const hhmmFz = (iso) => (iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: A.TZ }) : '—');
+  const minutosDesde = (iso) => (iso ? (Date.now() - new Date(iso)) / 60000 : null);
+  const referencia = () => F.dados && (F.dados.referencia || F.dados.coletado);
+  function situacao(s) {
+    const iso = s.leitura || referencia();
+    const min = minutosDesde(iso);
+    const fora = s.ativa === false || (!!s.estado && s.estado !== 'ok');
+    const velha = min != null && min > ATRASO_MAX_MIN;
+    return { fora, velha, texto: `${fora ? 'estação fora do ar · ' : ''}leitura às ${hhmmFz(iso)}${iso ? ` (${A.idade(iso)})` : ''}` };
+  }
   const media = (a) => { const v = a.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
   const mesmoBairro = (a, b) => { const x = A.norm(a || ''), y = A.norm(b || ''); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
 
@@ -162,15 +176,19 @@
       L.circle([s.lat, s.lon], { pane: 'fCirculos', radius: 2000, color: c, weight: 1.2, opacity: 0.8, fillColor: c, fillOpacity: 0.13, interactive: false }).addTo(camadaCalor);
       const u = s.agora && s.agora.utci;
       const h = hist && hist.estacoes.find((e) => e.id === s.id);
+      const sit = situacao(s);
+      const velho = sit.velha || sit.fora;
       const mk = L.marker([s.lat, s.lon], {
         riseOnHover: true,
-        icon: L.divIcon({ className: '', iconSize: [62, 26], iconAnchor: [31, 13], html: `<div class="fz-pill" style="--c:${cor(UTCI_ESCALA, u)};--nv:${c}"><b>${u != null ? Math.round(u) + '°' : '—'}</b><i></i></div>` }),
+        icon: L.divIcon({ className: '', iconSize: [62, 26], iconAnchor: [31, 13], html: `<div class="fz-pill${velho ? ' velho' : ''}" style="--c:${cor(UTCI_ESCALA, u)};--nv:${c}"><b>${u != null ? Math.round(u) + '°' : '—'}</b>${velho ? '<em>⏱</em>' : '<i></i>'}</div>` }),
       })
-        .bindTooltip(`<b>${esc(s.nome)}</b> · ${badge(nDia || nAg)}<br><small>UTCI agora ${fmtC(u)} · máx. do dia ${fmtC(s.maxDia && s.maxDia.utci)}</small>`, { direction: 'top', offset: [0, -14] })
+        .bindTooltip(`<b>${esc(s.nome)}</b> · ${badge(nDia || nAg)}<br><small>UTCI ${fmtC(u)} · máx. do dia ${fmtC(s.maxDia && s.maxDia.utci)}</small><br><small${velho ? ' class="fz-velho"' : ''}>${esc(sit.texto)}</small>`, { direction: 'top', offset: [0, -14] })
         .bindPopup(() => `<div class="pp fz-pp"><b>🌡️ Estação ${esc(s.nome)}</b>
-          <div class="fz-pp-grid"><div><small>Agora</small><b style="color:${cor(UTCI_ESCALA, u)}">${fmtC(u)}</b>${badge(nAg)}</div>
+          ${velho ? `<div class="fz-aviso">⏱ ${esc(situacao(s).texto)}. O valor pode estar bem diferente agora: <a href="${OBS_URL}" target="_blank" rel="noopener">ver ao vivo no Observatório</a>.</div>` : ''}
+          <div class="fz-pp-grid"><div><small>${velho ? 'Na última leitura' : 'Agora'}</small><b style="color:${cor(UTCI_ESCALA, u)}">${fmtC(u)}</b>${badge(nAg)}</div>
           <div><small>Máxima do dia${s.maxDia && s.maxDia.hora ? ' · ' + s.maxDia.hora : ''}</small><b style="color:${cor(UTCI_ESCALA, s.maxDia && s.maxDia.utci)}">${fmtC(s.maxDia && s.maxDia.utci)}</b>${badge(nDia)}</div></div>
-          ${h ? `<small class="muted">Últimos ${h.media.length} dias</small>${sparkline(h)}` : ''}
+          <small class="muted">${esc(situacao(s).texto)}${s.vento ? ` · vento ${String(s.vento.kmh).replace('.', ',')} km/h` : ''}${s.chuva ? ` · chuva ${s.chuva} mm` : ''}${s.nivelDesde ? ` · nível desde ${esc(s.nivelDesde)}` : ''}</small>
+          ${h ? `<small class="muted" style="display:block;margin-top:6px">Últimos ${h.media.length} dias</small>${sparkline(h)}` : ''}
           <p>Raio de 2 km ao redor da estação, como no painel do Observatório. UTCI é a sensação térmica do corpo ao ar livre, não a temperatura do termômetro.</p></div>`, { maxWidth: 280 })
         .addTo(camadaCalor);
       marcadoresEst.set(s.id, mk);
@@ -314,13 +332,17 @@
 
       panel.innerHTML = `
         <div class="d-head"><div><h2>🏙️ Fortaleza</h2><p>Painel urbano · ${F.bairros.length} bairros · ${estacoes().length} estações de calor</p></div><button class="icon-btn d-close" aria-label="Fechar">×</button></div>
+        ${d && minutosDesde(referencia()) > ATRASO_MAX_MIN ? `
+        <div class="fz-aviso grande">⏱ <b>Valores de calor das ${hhmmFz(referencia())} (${A.idade(referencia())}).</b>
+          Esta cópia do site é atualizada poucas vezes ao dia, então a sensação térmica agora pode estar bem diferente.
+          <a href="${OBS_URL}" target="_blank" rel="noopener">Ver ao vivo no Observatório de Fortaleza</a>.</div>` : ''}
         ${d ? `
         <div class="fz-nivel" style="--nv:${nivel(nDia).cor}">
           <small>Nível de calor hoje · protocolo municipal</small>
           <strong>${nivel(nDia).nome}</strong>
           <p>${esc(nivel(nDia).acao)}</p>
           <div class="fz-nivel-row">
-            <div><small>Maior sensação agora</small>${topAg ? `<span><b>${fmtC(topAg.agora.utci)}</b> em ${esc(topAg.nome)}</span>` : '—'}</div>
+            <div><small>Maior sensação · leitura das ${hhmmFz(referencia())}</small>${topAg ? `<span><b>${fmtC(topAg.agora.utci)}</b> em ${esc(topAg.nome)}</span>` : '—'}</div>
             <div><small>Máxima do dia</small>${topDia ? `<span><b>${fmtC(topDia.maxDia.utci)}</b> em ${esc(topDia.nome)}${topDia.maxDia.hora ? ' às ' + topDia.maxDia.hora : ''}</span>` : '—'}</div>
           </div>
           <small class="muted">O nível considera as últimas 24 h e os dias anteriores, e vale para a cidade quando pelo menos duas estações o atingem. Fonte: Observatório de Fortaleza · ${A.idade(d.coletado)}.</small>
@@ -338,9 +360,9 @@
         ${F.var === 'vuln' ? '<p class="muted" style="margin-top:6px">Índice experimental do Atmos (não oficial): média de exposição (UTCI máximo estimado), sensibilidade (crianças e idosos) e baixa capacidade adaptativa (1 − IDH), cada um reescalado de 0 a 1 entre os bairros.</p>' : ''}
         <p class="muted fz-zoom" style="margin-top:6px">Aproxime o mapa para ver os bairros.</p>
 
-        ${d ? `<h3>Estações agora <span>UTCI · nível</span></h3>
-        <div class="fz-list">${ests.map((s) => `<button data-est="${esc(s.id)}"><span>${esc(s.nome)}</span>
-          <b style="color:${cor(UTCI_ESCALA, s.agora && s.agora.utci)}">${fmtC(s.agora && s.agora.utci)}</b>${badge((s.maxDia && s.maxDia.nivel) || (s.agora && s.agora.nivel))}</button>`).join('')}</div>` : ''}
+        ${d ? `<h3>Estações <span>UTCI · nível · horário da leitura</span></h3>
+        <div class="fz-list">${ests.map((s) => { const sit = situacao(s); return `<button data-est="${esc(s.id)}"${sit.velha || sit.fora ? ' class="velho"' : ''}><span>${esc(s.nome)}<small>${sit.fora ? 'fora do ar · ' : ''}${hhmmFz(s.leitura || referencia())}${sit.velha ? ' ⏱' : ''}</small></span>
+          <b style="color:${cor(UTCI_ESCALA, s.agora && s.agora.utci)}">${fmtC(s.agora && s.agora.utci)}</b>${badge((s.maxDia && s.maxDia.nivel) || (s.agora && s.agora.nivel))}</button>`; }).join('')}</div>` : ''}
 
         ${serie ? `<h3>Histórico <span>UTCI diário das estações</span></h3>
         <div class="chips fz-jan">${[7, 15, 30].map((n) => `<button data-jan="${n}" class="${n === F.janela ? 'on' : ''}">${n} dias</button>`).join('')}</div>

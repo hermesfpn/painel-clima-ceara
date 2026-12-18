@@ -162,12 +162,28 @@ export function normalizarFortaleza(htmlCalor, htmlHidricos) {
   const mv = /data-vistas="([^"]*)"/.exec(htmlCalor);
   if (!mv) throw new Error('dados das estações não encontrados');
   const vistas = JSON.parse(desescapar(mv[1]));
+  // Desde dez/2026 a página traz também a rede (data-estacoes): horário da última leitura de cada
+  // estação (epoch em segundos), se está ativa, estado, vento e chuva; e o relógio do servidor (data-agora).
+  const mr = /data-estacoes="([^"]*)"/.exec(htmlCalor);
+  const rede = new Map((mr ? JSON.parse(desescapar(mr[1])) : []).map((e) => [String(e.id), e]));
+  const mrel = /data-agora="(\d+)"/.exec(htmlCalor);
+  const isoSeg = (s) => (s ? new Date(Number(s) * 1000).toISOString() : null);
+  const base = (e) => {
+    const r = rede.get(String(e.id)) || {};
+    return {
+      id: e.id, nome: nomeEstacao(e.apelido || r.apelido || e.nome), lat: num(e.lat), lon: num(e.lon),
+      leitura: isoSeg(r.leitura), ativa: r.ativa ?? null, estado: r.estado ?? null,
+      vento: r.kmh != null ? { kmh: num(r.kmh), graus: num(r.graus) } : null, chuva: num(r.chuva),
+      nivelDesde: e.desde ? String(e.desde).replace(/^Desde\s*/i, '').replace(/\s*-\s*/, ' ') : null,
+      agora: null,
+    };
+  };
   const porId = new Map();
   for (const e of vistas.agora || []) {
-    porId.set(e.id, { id: e.id, nome: nomeEstacao(e.nome), lat: num(e.lat), lon: num(e.lon), agora: { utci: num(e.sensacao), nivel: e.nivel ?? null } });
+    porId.set(e.id, { ...base(e), agora: { utci: num(e.sensacao), nivel: e.nivel ?? null } });
   }
   for (const e of vistas.registrada || []) {
-    const s = porId.get(e.id) || { id: e.id, nome: nomeEstacao(e.nome), lat: num(e.lat), lon: num(e.lon), agora: null };
+    const s = porId.get(e.id) || base(e);
     const hora = /(\d{1,2}:\d{2})/.exec(e.rotulo || '');
     s.maxDia = { utci: num(e.sensacao), nivel: e.nivel ?? null, hora: hora ? hora[1] : null };
     porId.set(e.id, s);
@@ -195,6 +211,7 @@ export function normalizarFortaleza(htmlCalor, htmlHidricos) {
   }
   return {
     fonte: FONTES.fortaleza.nome, url: FONTES.fortaleza.url, coletado: new Date().toISOString(),
+    referencia: mrel ? isoSeg(mrel[1]) : null, // horário da página no servidor do Observatório
     niveis: analise?.niveis || null, estacoes: [...porId.values()], historico, hidricos,
     itens: [...porId.values()], // compatibilidade com a validação genérica do proxy
   };
