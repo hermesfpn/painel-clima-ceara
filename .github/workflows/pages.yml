@@ -2,13 +2,14 @@ name: Publicar no GitHub Pages
 
 # Publica o site e coleta os dados de açudes (FUNCEME/COGERH), pluviômetros (CEMADEN)
 # e do Observatório de Fortaleza em data/*.json — o "proxy" para quem hospeda só no GitHub.
-# Observação: o GitHub não garante o horário de agendamentos gratuitos; na prática eles
-# rodam bem menos que a cada 30 min (ver README, "Frequência real da coleta").
+# Observação: o GitHub não garante o horário de agendamentos gratuitos e descarta parte deles
+# quando há muita demanda, principalmente na virada da hora. Por isso os horários ficam longe
+# de :00 e :30 (ver README, "Frequência real da coleta").
 on:
   push:
     branches: [main]
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
 
 permissions:

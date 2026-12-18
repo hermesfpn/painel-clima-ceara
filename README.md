@@ -115,7 +115,9 @@ Com Node e a Netlify CLI, a alternativa é `npx netlify dev`.
 
 #### Frequência real da coleta no GitHub Pages
 
-O workflow pede uma execução a cada 30 min, mas o GitHub **não garante** o horário de agendamentos gratuitos e os atrasa quando há muita demanda. Neste repositório, em novembro de 2026, as coletas agendadas aconteceram em média **a cada 7 h** (entre 4 h e 12 h). O painel mostra a idade de cada fonte na lista "Fontes de dados".
+O workflow pede uma execução a cada 30 min, mas o GitHub **não garante** o horário de agendamentos gratuitos: ele os atrasa, e descarta parte deles, quando há muita demanda, sobretudo na virada da hora. Até dezembro de 2026 o agendamento caía em :00 e :30, e as coletas aconteceram em média **a cada 7 h** (entre 4 h e 12 h). Em 18/12/2026 os horários passaram para :17 e :47, fora do pico, para reduzir os descartes.
+
+O painel mostra a idade de cada fonte na lista "Fontes de dados". No modo Fortaleza, cada estação mostra o horário da leitura, e valores com mais de 90 min aparecem com ⏱ e um aviso que aponta para o Observatório ao vivo.
 
 - A previsão do tempo, o INMET, o INPE e o radar **não são afetados**, porque o navegador do visitante os consulta na hora.
 - Os afetados são os açudes, os pluviômetros e o Observatório de Fortaleza. Para tê-los sempre recentes, publique também na **Netlify**: lá as funções respondem na hora, com cache de 15 min. Você pode manter o site no GitHub Pages e apontar o proxy para a Netlify em `js/config.js` (`PROXY: ['https://seusite.netlify.app/api/', 'data/']`).
